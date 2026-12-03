@@ -576,3 +576,10 @@
   fill: #000;
   shape-rendering: crispEdges;
 }
+
+
+/** Woocommerce Multi Currency Support (CURCY) **/
+
+.woocommerce-multi-currency {
+  display: none!important;
+}
