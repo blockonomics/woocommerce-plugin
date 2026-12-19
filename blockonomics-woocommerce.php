@@ -72,6 +72,7 @@ function blockonomics_woocommerce_init()
     require_once plugin_dir_path(__FILE__) . 'php' . DIRECTORY_SEPARATOR . 'WC_Gateway_Blockonomics.php';
     include_once plugin_dir_path(__FILE__) . 'php' . DIRECTORY_SEPARATOR . 'Blockonomics.php';
     require_once plugin_dir_path(__FILE__) . 'php' . DIRECTORY_SEPARATOR . 'admin-page.php';
+    require_once plugin_dir_path(__FILE__) . 'php' . DIRECTORY_SEPARATOR . 'review-notice.php';
     require_once plugin_dir_path(__FILE__) . 'php' . DIRECTORY_SEPARATOR . 'class-blockonomics-setup.php';
     require_once plugin_dir_path(__FILE__) . 'php' . DIRECTORY_SEPARATOR . 'class-blockonomics-agentic-api.php';
     require_once plugin_dir_path(__FILE__) . 'php' . DIRECTORY_SEPARATOR . 'class-blockonomics-agent-discovery.php';
@@ -735,6 +736,8 @@ function blockonomics_uninstall_hook() {
     delete_option('blockonomics_enabled_cryptos');
     delete_option('blockonomics_temp_wallet_id');
     delete_option('blockonomics_temp_wallet_ids');
+    delete_option('blockonomics_review_show_after');
+    delete_option('blockonomics_review_responses');
 
     global $wpdb;
     // drop blockonomics_orders & blockonomics_payments on uninstallation
