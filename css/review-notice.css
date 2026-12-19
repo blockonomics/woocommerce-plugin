@@ -25,7 +25,8 @@
     color: #1d2327;
 }
 
-#bnomics-review-notice .bnomics-review-links a {
+#bnomics-review-notice .bnomics-review-links a,
+#bnomics-review-notice .bnomics-review-links button {
     display: block;
     margin-top: 6px;
     font-size: 14px;
@@ -39,6 +40,8 @@
 }
 
 #bnomics-review-notice .bnomics-review-links a:hover,
-#bnomics-review-notice .bnomics-review-links a:focus {
+#bnomics-review-notice .bnomics-review-links a:focus,
+#bnomics-review-notice .bnomics-review-links button:hover,
+#bnomics-review-notice .bnomics-review-links button:focus {
     color: #1e40af;
 }

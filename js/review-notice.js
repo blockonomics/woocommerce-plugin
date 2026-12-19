@@ -5,13 +5,10 @@
     }
 
     notice.addEventListener('click', function (event) {
-        // The links carry data-action. The WordPress close (x) button has none, so it counts as "later".
+        // The links and buttons carry data-action. The WordPress close (x) button has none, so it counts as "later".
         var target = event.target.closest('[data-action], .notice-dismiss');
         if (!target) {
             return;
-        }
-        if (target.getAttribute('href') === '#') {
-            event.preventDefault();
         }
 
         var data = new URLSearchParams({
