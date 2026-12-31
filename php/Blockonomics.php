@@ -494,7 +494,8 @@ class Blockonomics
 
         if ($http_code !== 200) {
             $body = wp_remote_retrieve_body($response);
-            return __('API Error: ', 'blockonomics-bitcoin-payments') . $body;
+            // esc_html() would return nothing for a reply that is not valid UTF-8
+            return __('API Error: ', 'blockonomics-bitcoin-payments') . htmlspecialchars($body, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         }
 
         return false;
@@ -520,7 +521,9 @@ class Blockonomics
             return $this->setup_error(__('Please add a <a href="https://www.blockonomics.co/dashboard#/store" target="_blank">new store</a> with the callback URL shown in advanced settings', 'blockonomics-bitcoin-payments')) + ['needs_store' => true];
         }
 
-        $this->update_store_name_option($matching_store->name);
+        // Anything but text here would break the pages that print the store name
+        $store_name = isset($matching_store->name) && is_string($matching_store->name) ? $matching_store->name : '';
+        $this->update_store_name_option($store_name);
 
         $enabled_cryptos = $this->getStoreEnabledCryptos($matching_store);
         if (empty($enabled_cryptos)) {
@@ -542,7 +545,7 @@ class Blockonomics
 
         $result = $this->test_cryptos($enabled_cryptos);
         // include store info for JS to update UI without page refresh
-        $result['store_name'] = $matching_store->name ?? '';
+        $result['store_name'] = $store_name;
         $result['enabled_cryptos'] = $enabled_cryptos;
 
         return $result;
@@ -598,7 +601,7 @@ class Blockonomics
             if ($response->status_code == 200 && !empty($body->address)) {
                 $success_messages[] = strtoupper($code) . " ✅";
             } else {
-                $msg = isset($body->message) ? $body->message : __('Could not generate new address', 'blockonomics-bitcoin-payments');
+                $msg = isset($body->message) && is_string($body->message) ? esc_html($body->message) : __('Could not generate new address', 'blockonomics-bitcoin-payments');
                 $error_messages[] = strtoupper($code) . ": " . $msg;
             }
         }
