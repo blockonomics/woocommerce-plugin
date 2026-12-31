@@ -207,6 +207,8 @@ function blockonomics_woocommerce_init()
         if (isset($_GET['page']) && 'blockonomics-setup' === $_GET['page']) {
             wp_register_style('blockonomics-admin-setup', plugin_dir_url(__FILE__) . "css/admin-setup.css", '', get_plugin_data( __FILE__ )['Version']);
             wp_enqueue_style('blockonomics-admin-setup');
+            // Copy icon of the callback URL field
+            wp_enqueue_script('copytoclipboard', plugins_url('js/vendors/copytoclipboard.js', __FILE__), array(), get_plugin_data( __FILE__ )['Version'], array( 'strategy' => 'defer' ) );
         }
     }
 
