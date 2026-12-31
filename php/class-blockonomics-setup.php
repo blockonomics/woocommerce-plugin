@@ -42,7 +42,7 @@ class Blockonomics_Setup {
 
     // Check if API key is valid and has wallets
     public function validate_api_key($api_key) {
-        $response = wp_remote_get(Blockonomics::BASE_URL . '/api/v2/wallets', array(
+        $response = wp_remote_get(Blockonomics::BASE_URL . '/api/v2.1/wallets', array(
             'headers' => array('Authorization' => 'Bearer ' . $api_key),
             'timeout' => 8
         ));
