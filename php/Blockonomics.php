@@ -152,17 +152,12 @@ class Blockonomics
         $body = wp_remote_retrieve_body($response);
         $response_data = json_decode($body);
 
-        if (!$response_data || !isset($response_data->data)) {
+        if (!$response_data || !isset($response_data->data) || !is_array($response_data->data)) {
             $result['error'] = __('Invalid response was received. Please retry.', 'blockonomics-bitcoin-payments');
             return $result;
         }
 
-        $result['stores'] = is_array($response_data->data) ? $response_data->data : [];
-
-        if (empty($result['stores'])) {
-            $result['error'] = __('Please add a <a href="https://www.blockonomics.co/dashboard#/store" target="_blank"><i>Store</i></a> on Blockonomics Dashboard', 'blockonomics-bitcoin-payments');
-            return $result;
-        }
+        $result['stores'] = $response_data->data;
 
         return $result;
     }
@@ -521,7 +516,8 @@ class Blockonomics
         $matching_store = self::findMatchingStore($stores_result['stores']);
 
         if (!$matching_store) {
-            return $this->setup_error(__('Please add a <a href="https://www.blockonomics.co/dashboard#/store" target="_blank">new store</a> with the callback URL shown in advanced settings', 'blockonomics-bitcoin-payments'));
+            // needs_store: the setup wizard words this case itself
+            return $this->setup_error(__('Please add a <a href="https://www.blockonomics.co/dashboard#/store" target="_blank">new store</a> with the callback URL shown in advanced settings', 'blockonomics-bitcoin-payments')) + ['needs_store' => true];
         }
 
         $this->update_store_name_option($matching_store->name);
