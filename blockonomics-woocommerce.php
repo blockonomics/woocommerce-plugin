@@ -84,6 +84,7 @@ function blockonomics_woocommerce_init()
     add_filter('woocommerce_get_checkout_payment_url','update_payment_url_on_underpayments',10,2);
     add_filter('woocommerce_order_needs_payment', 'blockonomics_order_needs_payment', 10, 2);
     add_filter('woocommerce_cancel_unpaid_order', 'blockonomics_no_auto_cancel_after_payment', 10, 2);
+    add_action('woocommerce_order_status_pending', 'blockonomics_reopen_cancelled_order', 10, 2);
     if (get_option('blockonomics_3_12_upgrade_time') === false) {
         update_option('blockonomics_3_12_upgrade_time', time());
     }
@@ -240,7 +241,11 @@ function blockonomics_woocommerce_init()
             $order_id = $blockonomics->decrypt_hash($show_order);
             return $blockonomics->load_checkout_template($order_id, $crypto);
         } else if ($select_crypto) {
-            $blockonomics->redirect_if_nothing_to_pay($blockonomics->decrypt_hash($select_crypto));
+            $order_id = $blockonomics->decrypt_hash($select_crypto);
+            $blockonomics->redirect_if_nothing_to_pay($order_id);
+            if ($blockonomics->is_order_cancelled(wc_get_order($order_id))) {
+                return $blockonomics->load_cancelled_template($order_id);
+            }
             return $blockonomics->load_blockonomics_template('crypto_options');
         }
     }
@@ -324,7 +329,7 @@ function blockonomics_woocommerce_init()
 
     // Never return false for a pending order: WooCommerce checkout would complete it unpaid
     function blockonomics_order_needs_payment($needs_payment, $order) {
-        if ($needs_payment || !$order->has_status('on-hold') || $order->get_payment_method() !== 'blockonomics') {
+        if ($needs_payment || !$order->has_status('on-hold') || $order->get_payment_method() !== 'blockonomics' || $order->get_meta('_blockonomics_paid_after_cancel')) {
             return $needs_payment;
         }
         $blockonomics = new Blockonomics();
@@ -333,6 +338,14 @@ function blockonomics_woocommerce_init()
             && $blockonomics->has_confirmed_payment($order_id)
             && !$blockonomics->has_confirming_payment($order_id)
             && $blockonomics->get_order_paid_fiat($order_id) < (float) $order->get_total();
+    }
+
+    // Merchant set the order back to Pending payment, so it can be paid again
+    function blockonomics_reopen_cancelled_order($order_id, $order) {
+        if ($order->get_meta('_blockonomics_paid_after_cancel')) {
+            $order->delete_meta_data('_blockonomics_paid_after_cancel');
+            $order->save();
+        }
     }
 
     // Keep Hold Stock auto-cancel away from orders with a payment

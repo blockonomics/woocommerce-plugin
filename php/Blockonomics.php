@@ -681,6 +681,11 @@ class Blockonomics
         ));
     }
 
+    // Also true for an order put on hold because a part payment arrived after it was cancelled
+    public function is_order_cancelled($wc_order){
+        return $wc_order->has_status('cancelled') || ($wc_order->has_status('on-hold') && $wc_order->get_meta('_blockonomics_paid_after_cancel'));
+    }
+
     // On by default. Agents check out as guests through this gateway, so both must be available
     public function is_agentic_checkout_active(){
         if (!get_option('blockonomics_agentic_checkout', 1) || get_option('woocommerce_enable_guest_checkout') !== 'yes') {
@@ -702,7 +707,7 @@ class Blockonomics
         $order = $this->get_order_by_id_and_crypto($order_id, $crypto);
 
         // Only quote orders that still need payment
-        if ($wc_order->has_status('cancelled')) {
+        if ($this->is_order_cancelled($wc_order)) {
             return array(
                 'order_hash'   => $this->encrypt_hash($order_id),
                 'order_status' => $wc_order->get_status(),
@@ -980,6 +985,9 @@ class Blockonomics
         } else if ($error_type == 'underpaid') {
             $context['error_title'] = '';
             $context['error_msg'] = __('Paid order BTC amount is less than expected. Contact merchant', 'blockonomics-bitcoin-payments');
+        } else if ($error_type == 'cancelled') {
+            $context['error_title'] = '';
+            $context['error_msg'] = __('This order is Cancelled. It cannot be paid for. Please contact us if you need assistance.', 'blockonomics-bitcoin-payments');
         }
         return $context;
     }
@@ -1088,9 +1096,16 @@ class Blockonomics
         }
     }
 
+    public function load_cancelled_template($order_id){
+        return $this->load_blockonomics_template('error', $this->get_error_context('cancelled') + array('order_id' => $order_id));
+    }
+
     // Load the the checkout template in the page
     public function load_checkout_template($order_id, $crypto){
         $this->redirect_if_nothing_to_pay($order_id);
+        if ($this->is_order_cancelled(wc_get_order($order_id))) {
+            return $this->load_cancelled_template($order_id);
+        }
         if (!isset($this->getCachedActiveCurrencies()[$crypto])) {
             return $this->load_blockonomics_template('error', array('order_id' => $order_id, 'error_msg' => esc_html__('Crypto is not enabled for this store', 'blockonomics-bitcoin-payments')));
         }
@@ -1260,7 +1275,8 @@ class Blockonomics
     // $refresh: the customer pressed the refresh button on the payment page
     public function get_order_amount_info($order_id, $crypto, $refresh = false){
         $order = $this->get_order_by_id_and_crypto($order_id, $crypto);
-        if (wc_get_order($order_id)->is_paid() || $this->has_confirming_payment($order_id) || ($order && $order['payment_status'] != 0)) {
+        $wc_order = wc_get_order($order_id);
+        if ($wc_order->is_paid() || $this->is_order_cancelled($wc_order) || $this->has_confirming_payment($order_id) || ($order && $order['payment_status'] != 0)) {
             // The page reloads on an error, and loading it sends the customer where they should be
             $order = array('error' => __('Order is no longer awaiting payment', 'blockonomics-bitcoin-payments'));
         } else {
@@ -1414,8 +1430,16 @@ class Blockonomics
         }
 
         $wc_order->add_order_note(__(wc_price($order['paid_fiat']). " paid via ".strtoupper($order['crypto'])." (Blockonomics).", 'blockonomics-bitcoin-payments'));
+        $is_cancelled = $this->is_order_cancelled($wc_order);
         if ($this->is_order_underpaid($order)) {
-            if ($this->is_partial_payments_active()){
+            if ($is_cancelled){
+                // Leave it to the merchant, don't ask the customer for the rest
+                $wc_order->update_meta_data('_blockonomics_paid_after_cancel', 1);
+                /* translators: 1: amount received, 2: order total */
+                $wc_order->add_order_note(sprintf(__('Order was cancelled, but %1$s of %2$s has been received. Please refund the customer, or change the status to Pending payment to collect the rest.', 'blockonomics-bitcoin-payments'), wc_price($this->get_order_paid_fiat($order['order_id'])), wc_price($wc_order->get_total())));
+                $wc_order->update_status('on-hold');
+            }
+            elseif ($this->is_partial_payments_active()){
                 $wc_order->add_order_note(__( "Customer has been mailed invoice to pay the remaining amount. You can resend invoice from Order actions.", 'blockonomics-bitcoin-payments' ));
                 $this->send_email_on_underpayment($order);
             }
@@ -1425,6 +1449,9 @@ class Blockonomics
         }
         else{
             $wc_order->payment_complete($order['txid']);
+            if ($is_cancelled) {
+                $wc_order->add_order_note(__('Payment was received after this order was cancelled. Please check the order before fulfilling it.', 'blockonomics-bitcoin-payments'));
+            }
         }
         if ($order['crypto'] !== 'usdt' && $order['expected_satoshi'] < $paid_satoshi) {
             $wc_order->add_order_note(__( 'Paid amount more than expected.', 'blockonomics-bitcoin-payments' ));
