@@ -42,14 +42,13 @@ function blockonomics_setup_page() {
             }
         }
     }
-    // Handle store name submission
+    // The merchant has added the store on Blockonomics
     if (isset($_POST['submit_store'])) {
         if (!isset($_POST['blockonomics_setup_nonce']) || !wp_verify_nonce($_POST['blockonomics_setup_nonce'], 'blockonomics_setup_action')) {
             wp_die('Security check failed');
         }
 
-        $store_name = sanitize_text_field(wp_unslash($_POST['store_name'] ?? ''));
-        $result = $setup->create_store($store_name);
+        $result = $setup->check_store_setup();
 
         if (isset($result['error'])) {
             $store_error = $result['error'];
@@ -64,29 +63,16 @@ function blockonomics_setup_page() {
         ? sanitize_text_field(wp_unslash($_POST['blockonomics_api_key']))
         : get_option('blockonomics_api_key', '');
     $current_step = isset($_GET['step']) ? intval($_GET['step']) : 1;
-    if (empty($api_key)) {
+    // A key that was not accepted stays on the key screen, whatever step the link has
+    if (empty($api_key) || isset($error_message)) {
         $current_step = 1;
     }
 
-    // Dummy API call to check store name
-    $store_name = '';
-    if ($current_step == 2) {
-        // TODO: Add HTTP GET request to Blockonomics API to fetch store name
-        // using the stored api_key
-        // Current code only reads from WordPress options
-        $store_name = get_option('blockonomics_store_name', '');
-        if (empty($store_name)) {
-            $needs_store_name = true;
-            // Suggest the site title, and keep what was typed when creating the store failed
-            $store_name = isset($_POST['store_name'])
-                ? sanitize_text_field(wp_unslash($_POST['store_name']))
-                : wp_specialchars_decode(get_option('blogname'), ENT_QUOTES);
-        }
-    }
     // Wizard stage: 1 = connect account, 2 = store setup, 3 = ready
     $wizard_stage = 1;
-    if ($current_step == 2) {
-        $wizard_stage = (isset($needs_store_name) && $needs_store_name) ? 2 : 3;
+    if ($current_step != 1) {
+        // Ready only right after a check that passed: a failed one may already have saved the store's cryptos
+        $wizard_stage = (isset($_GET['setup_complete']) && !isset($store_error) && get_option('blockonomics_enabled_cryptos')) ? 3 : 2;
     }
     $wizard_steps = array(1 => 'Connect account', 2 => 'Store setup', 3 => 'Ready');
     $logo_url = plugins_url('../img/blockonomics_logo_black.svg', __FILE__);
@@ -137,7 +123,7 @@ function blockonomics_setup_page() {
                             <a href="https://www.blockonomics.co/dashboard#/wallet" target="_blank" class="button">Add a wallet</a>
                         </p>
                     <?php elseif (isset($error_message)): ?>
-                        <p class="bnomics-error-message" id="bnomics-api-key-message"><?php echo esc_html($error_message); ?></p>
+                        <p class="bnomics-error-message" id="bnomics-api-key-message"><?php echo wp_kses_post($error_message); ?></p>
                     <?php endif; ?>
                     <p class="bnomics-error-message" id="api-key-error" style="display: none;">Please enter your API key</p>
                     <?php submit_button(empty($wallet_required) ? 'Continue' : 'Check again', 'primary', 'submit', false); ?>
@@ -155,32 +141,31 @@ function blockonomics_setup_page() {
                     });
                 </script>
             <?php else: ?>
-                <?php if (isset($needs_store_name) && $needs_store_name): ?>
-                    <!-- Store Name Input Screen -->
+                <?php if ($wizard_stage == 2): ?>
+                    <!-- Add Store Screen: the merchant adds the store on Blockonomics -->
                     <div class="bnomics-wizard-heading">
-                        <h2><label for="bnomics_store_name">Name your store</label></h2>
+                        <h2>Add your store</h2>
                         <div class="blockonomics-logo">
                             <img src="<?php echo esc_url($logo_url); ?>" alt="Blockonomics Logo">
                         </div>
                     </div>
+                    <ol>
+                        <li>Copy the callback URL below</li>
+                        <li><a href="https://www.blockonomics.co/dashboard#/store" target="_blank">Add a store</a> on Blockonomics with this callback URL and click Continue</li>
+                    </ol>
                     <form method="post" action="">
-                        <?php if (isset($store_error)): ?>
-                            <div class="notice notice-error">
-                                <p><?php echo esc_html($store_error); ?></p>
-                            </div>
-                        <?php endif; ?>
-                        
                         <?php wp_nonce_field('blockonomics_setup_action', 'blockonomics_setup_nonce'); ?>
                         <input type="text"
-                               name="store_name"
-                               id="bnomics_store_name"
-                               placeholder="Enter your store name"
-                               style="width: 100%;"
-                               value="<?php echo esc_attr($store_name); ?>"
-                               aria-describedby="bnomics-store-hint"
-                               required>
-                        <p class="bnomics-wizard-hint" id="bnomics-store-hint">Creates a store on your Blockonomics account</p>
-                        <?php submit_button('Create store', 'primary', 'submit_store', false); ?>
+                               id="bnomics-callback-url"
+                               value="<?php echo esc_attr(Blockonomics::get_callback_url()); ?>"
+                               aria-label="Callback URL"
+                               <?php echo isset($store_error) ? 'aria-describedby="bnomics-store-error"' : ''; ?>
+                               readonly
+                               data-copy>
+                        <?php if (isset($store_error)): ?>
+                            <p class="bnomics-error-message" id="bnomics-store-error"><?php echo wp_kses_post($store_error); ?></p>
+                        <?php endif; ?>
+                        <?php submit_button('Continue', 'primary', 'submit_store', false); ?>
                     </form>
                 <?php else: ?>
                     <!-- Final Success Screen -->
@@ -189,7 +174,7 @@ function blockonomics_setup_page() {
                         <div>
                             <h3>Success!</h3>
                             <p class="bnomics-success-store">
-                                <strong><?php echo esc_html($store_name); ?></strong> can now accept
+                                <strong><?php echo esc_html(get_option('blockonomics_store_name') ?: get_option('blogname')); ?></strong> can now accept
                                 <?php foreach (explode(',', get_option('blockonomics_enabled_cryptos', '')) as $code): ?>
                                     <?php if (isset($currencies[$code])): ?>
                                         <img src="<?php echo esc_url(plugins_url('../img/' . $code . '.svg', __FILE__)); ?>" alt="<?php echo esc_attr($currencies[$code]['name']); ?>">

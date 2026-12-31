@@ -147,13 +147,19 @@
 }
 
 /* Lines up with the text inside the field above */
-.bnomics-wizard-hint,
 .bnomics-error-message {
     margin: 8px 15px 0;
+    padding: 0;
+    color: #c4341f;
+    font-size: 14px;
 }
 
-.bnomics-wizard-hint {
-    color: #6b7280;
+/* Read-only, only to be copied */
+#bnomics-callback-url {
+    width: 100%;
+    margin: 0;
+    background: #e6e9e7;
+    border-color: #b6bfba;
 }
 
 .bnomics-wallet-required {
@@ -174,12 +180,6 @@
     border-color: #1c633f;
     border-radius: 8px;
     color: #1c633f;
-}
-
-.bnomics-error-message {
-    color: #c4341f;
-    padding: 0;
-    font-size: 14px;
 }
 
 @media (max-width: 480px) {

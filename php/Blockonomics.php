@@ -9,7 +9,7 @@ class Blockonomics
     const USDT_TXHASH_PATTERN = '/^(0x[a-fA-F0-9]{64}|TestUSDTTxid_[A-Za-z0-9_]{51})$/';
     const QUOTE_MINUTES = 10;
     const BASE_URL = 'https://www.blockonomics.co';
-    const STORES_URL = self::BASE_URL . '/api/v2/stores?wallets=true';
+    const STORES_URL = self::BASE_URL . '/api/v2.1/stores';
 
     const NEW_ADDRESS_URL = self::BASE_URL . '/api/new_address';
     const PRICE_URL = self::BASE_URL . '/api/price';
@@ -152,17 +152,12 @@ class Blockonomics
         $body = wp_remote_retrieve_body($response);
         $response_data = json_decode($body);
 
-        if (!$response_data || !isset($response_data->data)) {
+        if (!$response_data || !isset($response_data->data) || !is_array($response_data->data)) {
             $result['error'] = __('Invalid response was received. Please retry.', 'blockonomics-bitcoin-payments');
             return $result;
         }
 
-        $result['stores'] = is_array($response_data->data) ? $response_data->data : [];
-
-        if (empty($result['stores'])) {
-            $result['error'] = __('Please add a <a href="https://www.blockonomics.co/dashboard#/store" target="_blank"><i>Store</i></a> on Blockonomics Dashboard', 'blockonomics-bitcoin-payments');
-            return $result;
-        }
+        $result['stores'] = $response_data->data;
 
         return $result;
     }
@@ -402,27 +397,18 @@ class Blockonomics
     }
 
     /**
-     * Get enabled cryptocurrencies from a store's wallets
+     * Get enabled cryptocurrencies from a store's accepted_cryptos
      *
      * @param object $store Store object from Blockonomics API
      * @return array List of enabled cryptocurrency codes
      */
-    private function getStoreEnabledCryptos($store)
+    private static function getStoreEnabledCryptos($store)
     {
-        $enabled_cryptos = [];
+        $accepted = isset($store->accepted_cryptos) && is_array($store->accepted_cryptos) ? $store->accepted_cryptos : [];
+        $accepted = array_map('strtolower', array_filter($accepted, 'is_string'));
 
-        if (!empty($store->wallets)) {
-            foreach ($store->wallets as $wallet) {
-                if (isset($wallet->crypto)) {
-                    $crypto = strtolower($wallet->crypto);
-                    if (!in_array($crypto, $enabled_cryptos)) {
-                        $enabled_cryptos[] = $crypto;
-                    }
-                }
-            }
-        }
-
-        return $enabled_cryptos;
+        // ETH and USDC are ignored until the plugin can take them
+        return array_values(array_intersect(['btc', 'usdt'], $accepted));
     }
 
     // save to cache, what cryptos are enabled on blockonomics store
@@ -457,7 +443,7 @@ class Blockonomics
         return add_query_arg('secret', get_option('blockonomics_callback_secret'), WC()->api_request_url('WC_Gateway_Blockonomics'));
     }
 
-    /* Find this install's store by callback secret, if multiple matches exist, prefers store with wallets attached
+    /* Find this install's store by callback secret, if multiple matches exist, prefers store with enabled cryptos
      *
      * @param array $stores List of stores from API
      * @return object|null Matching store or null
@@ -467,8 +453,8 @@ class Blockonomics
         $best_store = null;
         foreach ($stores as $store) {
             if (self::store_matches_secret($store, $secret)) {
-                // prefer store with wallets (so checkout works)
-                if (!$best_store || (!empty($store->wallets) && empty($best_store->wallets))) {
+                // prefer store with enabled cryptos (so checkout works)
+                if (!$best_store || (self::getStoreEnabledCryptos($store) && !self::getStoreEnabledCryptos($best_store))) {
                     $best_store = $store;
                 }
             }
@@ -499,7 +485,8 @@ class Blockonomics
 
         if ($http_code !== 200) {
             $body = wp_remote_retrieve_body($response);
-            return __('API Error: ', 'blockonomics-bitcoin-payments') . $body;
+            // esc_html() would return nothing for a reply that is not valid UTF-8
+            return __('API Error: ', 'blockonomics-bitcoin-payments') . htmlspecialchars($body, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         }
 
         return false;
@@ -521,32 +508,24 @@ class Blockonomics
         $matching_store = self::findMatchingStore($stores_result['stores']);
 
         if (!$matching_store) {
-            return $this->setup_error(__('Please add a <a href="https://www.blockonomics.co/dashboard#/store" target="_blank">new store</a> with the callback URL shown in advanced settings', 'blockonomics-bitcoin-payments'));
+            // needs_store: the setup wizard words this case itself
+            return $this->setup_error(__('Please add a <a href="https://www.blockonomics.co/dashboard#/store" target="_blank">new store</a> with the callback URL shown in advanced settings', 'blockonomics-bitcoin-payments')) + ['needs_store' => true];
         }
 
-        $this->update_store_name_option($matching_store->name);
+        // Anything but text here would break the pages that print the store name
+        $store_name = isset($matching_store->name) && is_string($matching_store->name) ? $matching_store->name : '';
+        $this->update_store_name_option($store_name);
 
-        $enabled_cryptos = $this->getStoreEnabledCryptos($matching_store);
+        $enabled_cryptos = self::getStoreEnabledCryptos($matching_store);
         if (empty($enabled_cryptos)) {
-            // if no crypto enabled on store, show error msg
-            // with store name: Please enable Payment method on your store MySampleStoreName
-            // empty store name: Please enable Payment method on Stores
-            if (!empty($matching_store->name)){
-                $error_msg = sprintf(
-                    __('Please enable Payment method on your store <a href="https://www.blockonomics.co/dashboard#/store" target="_blank"><i>%s</i></a>', 'blockonomics-bitcoin-payments'),
-                    esc_html($matching_store->name)
-                );
-            } else{
-                $error_msg = __('Please enable Payment method on <a href="https://www.blockonomics.co/dashboard#/store" target="_blank"><i>Stores</i></a>', 'blockonomics-bitcoin-payments');
-            }
-            return $this->setup_error($error_msg);
+            return $this->setup_error(__('Please enable BTC or USDT on your <a href="https://www.blockonomics.co/dashboard#/store" target="_blank">store</a>', 'blockonomics-bitcoin-payments'));
         }
 
         $this->saveBlockonomicsEnabledCryptos($enabled_cryptos);
 
         $result = $this->test_cryptos($enabled_cryptos);
         // include store info for JS to update UI without page refresh
-        $result['store_name'] = $matching_store->name ?? '';
+        $result['store_name'] = $store_name;
         $result['enabled_cryptos'] = $enabled_cryptos;
 
         return $result;
@@ -602,7 +581,7 @@ class Blockonomics
             if ($response->status_code == 200 && !empty($body->address)) {
                 $success_messages[] = strtoupper($code) . " ✅";
             } else {
-                $msg = isset($body->message) ? $body->message : __('Could not generate new address', 'blockonomics-bitcoin-payments');
+                $msg = isset($body->message) && is_string($body->message) ? esc_html($body->message) : __('Could not generate new address', 'blockonomics-bitcoin-payments');
                 $error_messages[] = strtoupper($code) . ": " . $msg;
             }
         }

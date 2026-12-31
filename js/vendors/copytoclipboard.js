@@ -87,7 +87,7 @@ class CopyToClipboard {
     copied_overlay.style.top = border.top + 'px';
 
     copied_overlay.style.borderTopLeftRadius = boxStyles.borderTopLeftRadius;
-    copied_overlay.style.borderTopRightRadius = boxStyles.borderTopLeRightdius;
+    copied_overlay.style.borderTopRightRadius = boxStyles.borderTopRightRadius;
     copied_overlay.style.borderBottomLeftRadius = boxStyles.borderBottomLeftRadius;
     copied_overlay.style.borderBottomRightRadius = boxStyles.borderBottomRightRadius;
 
